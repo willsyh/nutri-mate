@@ -1,5 +1,3 @@
-import "server-only";
-
 import { MOCK_OFF_PRODUCTS } from "@/data/mockProducts";
 import { NUTRITION_CATEGORIES } from "@/data/nutritionCategories";
 import type {
@@ -19,11 +17,10 @@ import type {
 import { humanizeTag } from "@/utils/format";
 
 /**
- * Open Food Facts integration. Runs on the server only (called from the
- * /api/products route handlers) so that:
- *  - we can send the custom User-Agent Open Food Facts asks apps to send,
- *  - results are cached once for every visitor,
- *  - the UI never depends on the raw response format.
+ * Open Food Facts integration. Runs in the app itself: both public endpoints
+ * allow cross-origin requests, so no server or API key is needed.
+ * Responses are normalized here so the UI never depends on the raw format;
+ * caching and user-facing errors live in productApi.ts.
  *
  * Docs: https://openfoodfacts.github.io/openfoodfacts-server/api/
  * Search: https://search.openfoodfacts.org/docs
@@ -31,7 +28,6 @@ import { humanizeTag } from "@/utils/format";
 
 const PRODUCT_API = "https://world.openfoodfacts.org/api/v2/product";
 const SEARCH_API = "https://search.openfoodfacts.org/search";
-const USER_AGENT = "NutriMate/0.1 (personal nutrition assistant MVP)";
 const TIMEOUT_MS = 10_000;
 const PAGE_SIZE = 24;
 
@@ -236,64 +232,38 @@ export function normalizeSearchHit(raw: OpenFoodFactsProduct): ProductSummary | 
 }
 
 /* ------------------------------------------------------------------ */
-/* Tiny in-memory TTL cache (per server instance)                      */
-/* ------------------------------------------------------------------ */
-
-const PRODUCT_TTL = 6 * 60 * 60 * 1000;
-const SEARCH_TTL = 30 * 60 * 1000;
-const MAX_ENTRIES = 500;
-
-const cache = new Map<string, { expires: number; value: unknown }>();
-const inflight = new Map<string, Promise<unknown>>();
-
-function cacheGet<T>(key: string): T | undefined {
-  const hit = cache.get(key);
-  if (!hit) return undefined;
-  if (hit.expires < Date.now()) {
-    cache.delete(key);
-    return undefined;
-  }
-  return hit.value as T;
-}
-
-function cacheSet(key: string, value: unknown, ttl: number) {
-  if (cache.size >= MAX_ENTRIES) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
-  }
-  cache.set(key, { expires: Date.now() + ttl, value });
-}
-
-/** Caches successful results and collapses concurrent identical requests into one. */
-async function cached<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
-  const hit = cacheGet<T>(key);
-  if (hit !== undefined) return hit;
-  const pending = inflight.get(key);
-  if (pending) return pending as Promise<T>;
-  const promise = load()
-    .then((value) => {
-      cacheSet(key, value, ttl);
-      return value;
-    })
-    .finally(() => inflight.delete(key));
-  inflight.set(key, promise);
-  return promise;
-}
-
-/* ------------------------------------------------------------------ */
 /* HTTP                                                                */
 /* ------------------------------------------------------------------ */
 
-async function fetchJson<T>(url: string): Promise<{ status: number; body: T | null }> {
+function isAbort(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "AbortError";
+}
+
+/**
+ * Browsers don't let pages set User-Agent, so the app identifies itself
+ * through the WebView user agent instead (see capacitor.config.ts).
+ * Only CORS-safelisted headers are sent, so no preflight request is needed.
+ */
+async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<{ status: number; body: T | null }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const onAbort = () => controller.abort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+
   let res: Response;
   try {
-    res = await fetch(url, {
-      headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      cache: "no-store",
-    });
-  } catch {
-    throw new OpenFoodFactsError("API_UNAVAILABLE", "Open Food Facts could not be reached.", 503);
+    res = await fetch(url, { headers: { Accept: "application/json" }, signal: controller.signal });
+  } catch (err) {
+    if (signal?.aborted && isAbort(err)) throw err;
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    throw new OpenFoodFactsError(
+      offline ? "NETWORK" : "API_UNAVAILABLE",
+      "Open Food Facts could not be reached.",
+      503,
+    );
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
   }
   if (res.status === 429) {
     throw new OpenFoodFactsError("API_UNAVAILABLE", "Open Food Facts is rate limiting requests.", 503);
@@ -306,29 +276,35 @@ async function fetchJson<T>(url: string): Promise<{ status: number; body: T | nu
     if (res.status === 404) return { status: 404, body: null };
     throw new OpenFoodFactsError("API_UNAVAILABLE", "Unexpected response from Open Food Facts.", 503);
   }
-  return { status: res.status, body: (await res.json()) as T };
+  try {
+    return { status: res.status, body: (await res.json()) as T };
+  } catch (err) {
+    if (signal?.aborted && isAbort(err)) throw err;
+    throw new OpenFoodFactsError("API_UNAVAILABLE", "Unexpected response from Open Food Facts.", 503);
+  }
 }
 
+/** Development only: sample products stand in when Open Food Facts can't be reached. */
 const devFallbackEnabled = () => process.env.NODE_ENV === "development";
+const isUnreachable = (err: OpenFoodFactsError) => err.code === "API_UNAVAILABLE" || err.code === "NETWORK";
 
 /* ------------------------------------------------------------------ */
 /* Public API                                                          */
 /* ------------------------------------------------------------------ */
 
-export async function getProductByBarcode(barcode: string): Promise<ProductResult> {
+/** Expects a barcode that already passed validateBarcode. */
+export async function getProductByBarcode(barcode: string, signal?: AbortSignal): Promise<ProductResult> {
   try {
-    const product = await cached(`product:${barcode}`, PRODUCT_TTL, async () => {
-      const { status, body } = await fetchJson<OpenFoodFactsResponse>(
-        `${PRODUCT_API}/${encodeURIComponent(barcode)}.json?fields=${PRODUCT_FIELDS}`,
-      );
-      if (status === 404 || !body || body.status !== 1 || !body.product) {
-        throw new OpenFoodFactsError("NOT_FOUND", "Product not found.", 404);
-      }
-      return normalizeProduct(body.product, barcode);
-    });
-    return { product, source: "openfoodfacts" };
+    const { status, body } = await fetchJson<OpenFoodFactsResponse>(
+      `${PRODUCT_API}/${encodeURIComponent(barcode)}.json?fields=${PRODUCT_FIELDS}`,
+      signal,
+    );
+    if (status === 404 || !body || body.status !== 1 || !body.product) {
+      throw new OpenFoodFactsError("NOT_FOUND", "Product not found.", 404);
+    }
+    return { product: normalizeProduct(body.product, barcode), source: "openfoodfacts" };
   } catch (err) {
-    if (err instanceof OpenFoodFactsError && err.code === "API_UNAVAILABLE" && devFallbackEnabled()) {
+    if (err instanceof OpenFoodFactsError && isUnreachable(err) && devFallbackEnabled()) {
       const mock = MOCK_OFF_PRODUCTS.find((p) => p.code === barcode);
       if (mock) return { product: normalizeProduct(mock, barcode), source: "mock" };
     }
@@ -352,7 +328,10 @@ interface SearchOptions {
   page?: number;
 }
 
-export async function searchProducts({ query = "", categoryId, page = 1 }: SearchOptions): Promise<SearchResult> {
+export async function searchProducts(
+  { query = "", categoryId, page = 1 }: SearchOptions,
+  signal?: AbortSignal,
+): Promise<SearchResult> {
   const category = categoryId ? NUTRITION_CATEGORIES.find((c) => c.id === categoryId) : undefined;
   if (categoryId && !category) {
     throw new OpenFoodFactsError("INVALID_QUERY", "Unknown category.", 400);
@@ -365,31 +344,29 @@ export async function searchProducts({ query = "", categoryId, page = 1 }: Searc
   const q = category ? category.query : clean;
 
   try {
-    return await cached(`search:${q}:${safePage}`, SEARCH_TTL, async () => {
-      const params = new URLSearchParams({
-        q,
-        page: String(safePage),
-        page_size: String(PAGE_SIZE),
-        fields: SEARCH_FIELDS,
-      });
-      if (category) params.set("sort_by", "-unique_scans_n");
-      const { body } = await fetchJson<OpenFoodFactsSearchResponse>(`${SEARCH_API}?${params}`);
-      if (!body || body.errors?.length) {
-        throw new OpenFoodFactsError("API_UNAVAILABLE", "Search failed.", 503);
-      }
-      const products = (body.hits ?? [])
-        .map(normalizeSearchHit)
-        .filter((p): p is ProductSummary => p !== null && p.name !== null);
-      return {
-        products,
-        page: body.page ?? safePage,
-        pageCount: body.page_count ?? 1,
-        count: body.count ?? products.length,
-        source: "openfoodfacts" as const,
-      };
+    const params = new URLSearchParams({
+      q,
+      page: String(safePage),
+      page_size: String(PAGE_SIZE),
+      fields: SEARCH_FIELDS,
     });
+    if (category) params.set("sort_by", "-unique_scans_n");
+    const { body } = await fetchJson<OpenFoodFactsSearchResponse>(`${SEARCH_API}?${params}`, signal);
+    if (!body || body.errors?.length) {
+      throw new OpenFoodFactsError("API_UNAVAILABLE", "Search failed.", 503);
+    }
+    const products = (body.hits ?? [])
+      .map(normalizeSearchHit)
+      .filter((p): p is ProductSummary => p !== null && p.name !== null);
+    return {
+      products,
+      page: body.page ?? safePage,
+      pageCount: body.page_count ?? 1,
+      count: body.count ?? products.length,
+      source: "openfoodfacts",
+    };
   } catch (err) {
-    if (err instanceof OpenFoodFactsError && err.code === "API_UNAVAILABLE" && devFallbackEnabled()) {
+    if (err instanceof OpenFoodFactsError && isUnreachable(err) && devFallbackEnabled()) {
       const needle = clean.toLowerCase();
       const products = MOCK_OFF_PRODUCTS.map((p) => normalizeProduct(p, p.code ?? ""))
         .filter(

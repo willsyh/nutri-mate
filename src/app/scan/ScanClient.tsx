@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { getProductByBarcode, ProductLookupError } from "@/services/productApi";
 import type { ProductErrorCode } from "@/types/product";
 import { validateBarcode } from "@/utils/barcode";
+import { productHref } from "@/utils/routes";
 
 type Lookup =
   | { status: "idle" }
@@ -34,7 +35,7 @@ export function ScanClient() {
     try {
       const { product } = await getProductByBarcode(code);
       setLookup({ status: "found", code, name: product.name });
-      setTimeout(() => router.push(`/product/${code}`), 700);
+      setTimeout(() => router.push(productHref(code)), 700);
     } catch (err) {
       const error = err instanceof ProductLookupError ? err.code : "UNKNOWN";
       if (error === "NOT_FOUND") setLookup({ status: "not_found", code });

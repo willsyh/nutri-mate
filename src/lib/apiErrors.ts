@@ -1,4 +1,4 @@
-import type { ApiErrorBody, ProductErrorCode } from "@/types/product";
+import type { ProductErrorCode } from "@/types/product";
 
 /** User-facing copy for every error code. Raw upstream errors never reach the UI. */
 export const ERROR_MESSAGES: Record<ProductErrorCode, string> = {
@@ -9,8 +9,3 @@ export const ERROR_MESSAGES: Record<ProductErrorCode, string> = {
   NETWORK: "You seem to be offline. Check your connection and try again.",
   UNKNOWN: "Something went wrong. Try again.",
 };
-
-export function errorResponse(code: ProductErrorCode, status: number) {
-  const body: ApiErrorBody = { error: { code, message: ERROR_MESSAGES[code] } };
-  return Response.json(body, { status });
-}

@@ -2,6 +2,7 @@
 
 import { AlertTriangle, CheckCircle2, ExternalLink, Plus, ScanBarcode, Search, Sparkles } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { AddToMealSheet } from "@/components/AddToMealSheet";
@@ -22,7 +23,12 @@ import { cn } from "@/lib/utils";
 import { setViewedProduct } from "@/lib/viewContext";
 import type { DataSource, Product } from "@/types/product";
 
-export function ProductDetailClient({ barcode }: { barcode: string }) {
+export function ProductDetailClient() {
+  const barcode = useSearchParams().get("barcode") ?? "";
+  return <ProductDetail key={barcode} barcode={barcode} />;
+}
+
+function ProductDetail({ barcode }: { barcode: string }) {
   const result = useProduct(barcode);
 
   if (result.status === "loading") return <ProductSkeleton />;
@@ -312,7 +318,7 @@ function Scores({ product, idPrefix }: { product: Product; idPrefix: string }) {
   );
 }
 
-function ProductSkeleton() {
+export function ProductSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading product">
       <AppHeader title="Product" back />

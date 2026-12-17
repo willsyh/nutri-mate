@@ -126,7 +126,3 @@ export type ProductErrorCode =
   | "API_UNAVAILABLE"
   | "NETWORK"
   | "UNKNOWN";
-
-export interface ApiErrorBody {
-  error: { code: ProductErrorCode; message: string };
-}

@@ -8,6 +8,7 @@ import { MEAL_TYPE_LABELS } from "@/lib/nutrition";
 import { actions } from "@/lib/store";
 import type { MealEntry, MealType } from "@/types/user";
 import { formatNumber } from "@/utils/format";
+import { productHref } from "@/utils/routes";
 
 import { ProductImage } from "./ProductImage";
 
@@ -39,7 +40,7 @@ export function MealCard({
               <ProductImage src={e.imageUrl} alt={e.name} size={44} className="rounded-lg ring-1 ring-border" />
               <div className="min-w-0 flex-1">
                 {e.barcode ? (
-                  <Link href={`/product/${e.barcode}`} className="line-clamp-1 text-sm font-medium hover:underline">
+                  <Link href={productHref(e.barcode)} className="line-clamp-1 text-sm font-medium hover:underline">
                     {e.name}
                   </Link>
                 ) : (

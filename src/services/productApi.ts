@@ -1,15 +1,15 @@
 "use client";
 
 import { ERROR_MESSAGES } from "@/lib/apiErrors";
-import type { ApiErrorBody, ProductErrorCode, ProductResult, SearchResult } from "@/types/product";
+import * as off from "@/services/openFoodFacts";
+import type { ProductErrorCode, ProductResult, SearchResult } from "@/types/product";
+import { validateBarcode } from "@/utils/barcode";
 
 /**
- * Client-side access to products. Components call these functions (usually
- * through hooks) and never talk to Open Food Facts directly: requests go to
- * our /api/products routes, which proxy, normalize and cache upstream.
- *
- * Adds a browser-side layer on top: in-memory cache, localStorage cache for
- * products and de-duplication of identical in-flight requests.
+ * What components use to get products (usually through hooks). Wraps the
+ * Open Food Facts service with input validation, an in-memory cache, a
+ * localStorage cache for products, de-duplication of identical in-flight
+ * requests and user-facing error codes. Raw upstream errors never escape.
  */
 
 export class ProductLookupError extends Error {
@@ -52,27 +52,15 @@ function writeProductCache(barcode: string, value: ProductResult) {
   }
 }
 
-async function requestJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  let res: Response;
+/** Runs an Open Food Facts call and turns any failure into a ProductLookupError. */
+async function lookup<T>(run: () => Promise<T>): Promise<T> {
   try {
-    res = await fetch(url, { signal });
+    return await run();
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
-    throw new ProductLookupError(
-      typeof navigator !== "undefined" && !navigator.onLine ? "NETWORK" : "API_UNAVAILABLE",
-    );
+    if (err instanceof off.OpenFoodFactsError) throw new ProductLookupError(err.code);
+    throw new ProductLookupError("UNKNOWN");
   }
-  if (!res.ok) {
-    let code: ProductErrorCode = res.status >= 500 ? "API_UNAVAILABLE" : "UNKNOWN";
-    try {
-      const body = (await res.json()) as ApiErrorBody;
-      if (body?.error?.code) code = body.error.code;
-    } catch {
-      // keep default
-    }
-    throw new ProductLookupError(code);
-  }
-  return (await res.json()) as T;
 }
 
 function dedupe<T>(key: string, load: () => Promise<T>): Promise<T> {
@@ -95,11 +83,15 @@ export function peekProduct(barcode: string): ProductResult | null {
   return null;
 }
 
-export async function getProductByBarcode(barcode: string): Promise<ProductResult> {
+export async function getProductByBarcode(input: string): Promise<ProductResult> {
+  const check = validateBarcode(input);
+  if (!check.valid) throw new ProductLookupError("INVALID_BARCODE");
+  const barcode = check.code;
+
   const hit = peekProduct(barcode);
   if (hit) return hit;
   return dedupe(`p:${barcode}`, async () => {
-    const result = await requestJson<ProductResult>(`/api/products/${encodeURIComponent(barcode)}`);
+    const result = await lookup(() => off.getProductByBarcode(barcode));
     memory.set(`p:${barcode}`, { at: Date.now(), value: result });
     writeProductCache(barcode, result);
     return result;
@@ -116,17 +108,17 @@ export async function searchProducts(
   { query = "", categoryId, page = 1 }: SearchParams,
   signal?: AbortSignal,
 ): Promise<SearchResult> {
-  const params = new URLSearchParams();
-  if (categoryId) params.set("category", categoryId);
-  else params.set("q", query.trim().toLowerCase());
-  if (page > 1) params.set("page", String(page));
-  const key = `s:${params}`;
+  const term = query.trim().toLowerCase();
+  const key = categoryId ? `s:c:${categoryId}:${page}` : `s:q:${term}:${page}`;
 
   const mem = memory.get(key) as Stamped<SearchResult> | undefined;
   if (mem && Date.now() - mem.at < SEARCH_TTL) return mem.value;
 
   // Not deduped across callers because each caller may abort its own request.
-  const result = await requestJson<SearchResult>(`/api/products/search?${params}`, signal);
-  memory.set(key, { at: Date.now(), value: result });
+  const result = await lookup(() =>
+    off.searchProducts(categoryId ? { categoryId, page } : { query: term, page }, signal),
+  );
+  // Open Food Facts allows 10 searches a minute, so the cache matters here.
+  if (result.source !== "mock") memory.set(key, { at: Date.now(), value: result });
   return result;
 }

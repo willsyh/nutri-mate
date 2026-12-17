@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import type { ProductSummary } from "@/types/product";
 import { formatNumber } from "@/utils/format";
+import { productHref } from "@/utils/routes";
 
 import { NutriScorePill } from "./NutriScoreBadge";
 import { ProductImage } from "./ProductImage";
@@ -11,7 +12,7 @@ export function ProductCard({ product, priority }: { product: ProductSummary; pr
   const name = product.name ?? "Unnamed product";
   return (
     <Link
-      href={`/product/${product.barcode}`}
+      href={productHref(product.barcode)}
       className="group flex gap-3 rounded-2xl bg-card p-3 ring-1 ring-border transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <ProductImage src={product.imageUrl} alt={name} size={72} className="rounded-xl ring-1 ring-border" priority={priority} />

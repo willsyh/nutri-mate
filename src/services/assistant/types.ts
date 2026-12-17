@@ -36,8 +36,8 @@ export interface AssistantReply {
 }
 
 /**
- * Any assistant backend implements this. Real AI providers run server-side
- * (inside /api/assistant) so API keys never reach the browser.
+ * Any assistant backend implements this. A provider backed by a real AI model
+ * must call a server you control, so its API key never ships inside the app.
  */
 export interface AssistantProvider {
   name: string;

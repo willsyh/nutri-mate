@@ -8,7 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { useTodayNutrition } from "@/hooks/useTodayNutrition";
 import { cn } from "@/lib/utils";
 import { useViewedProduct } from "@/lib/viewContext";
-import type { AssistantContext, ChatMessage } from "@/services/assistant/types";
+import { askAssistant, type AssistantContext, type ChatMessage } from "@/services/assistant";
 
 const SUGGESTIONS = [
   "What should I eat for dinner?",
@@ -52,16 +52,10 @@ export function AIChat() {
     };
 
     try {
-      const res = await fetch("/api/assistant", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: next, context }),
-      });
-      if (!res.ok) throw new Error("bad status");
-      const data = (await res.json()) as { content: string };
-      setMessages((m) => [...m, { role: "assistant", content: data.content }]);
+      const reply = await askAssistant({ messages: next, context });
+      setMessages((m) => [...m, { role: "assistant", content: reply.content }]);
     } catch {
-      setError("NutriMate couldn't answer just now. Check your connection and try again.");
+      setError("NutriMate couldn't answer just now. Try again.");
     } finally {
       setSending(false);
     }
