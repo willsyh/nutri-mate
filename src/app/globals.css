@@ -1,0 +1,129 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-figtree);
+  --font-heading: var(--font-bricolage);
+  --color-protein: var(--protein);
+  --color-carbs: var(--carbs);
+  --color-fat: var(--fat);
+  --color-kcal: var(--kcal);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-good-soft: var(--good-soft);
+  --color-ink: var(--ink);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  /* NutriMate palette: sage paper, forest ink, leaf green, fixed macro colors */
+  --background: #f5f7f2;
+  --foreground: #132a20;
+  --card: #ffffff;
+  --card-foreground: #132a20;
+  --popover: #ffffff;
+  --popover-foreground: #132a20;
+  --primary: #1e7a4e;
+  --primary-foreground: #ffffff;
+  --secondary: #e8eee6;
+  --secondary-foreground: #132a20;
+  --muted: #edf1ea;
+  --muted-foreground: #5a6b62;
+  --accent: #e3efe6;
+  --accent-foreground: #134d32;
+  --destructive: #c23a2b;
+  --border: #dde4dc;
+  --input: #cfd8ce;
+  --ring: #1e7a4e;
+  --chart-1: #1e7a4e;
+  --chart-2: #3b63d8;
+  --chart-3: #d99a06;
+  --chart-4: #cf3f72;
+  --chart-5: #5a6b62;
+  --radius: 0.875rem;
+  --sidebar: #eef2ec;
+  --sidebar-foreground: #132a20;
+  --sidebar-primary: #1e7a4e;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e1eadf;
+  --sidebar-accent-foreground: #132a20;
+  --sidebar-border: #dde4dc;
+  --sidebar-ring: #1e7a4e;
+
+  --protein: #3b63d8;
+  --carbs: #d99a06;
+  --fat: #cf3f72;
+  --kcal: #1e7a4e;
+  --warn: #b45309;
+  --warn-soft: #fdf1e2;
+  --good-soft: #e3f2e8;
+  --ink: #132a20;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+
+@layer base {
+  h1, h2, h3 {
+    @apply font-heading tracking-tight;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
